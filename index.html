@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cansu Özdemir · Talks</title>
+<meta name="description" content="Talks and presentations by Cansu Özdemir, Department of Mathematics, University of Toronto.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #faf8f4;
+    --ink: #1f1d1a;
+    --muted: #6f6a62;
+    --rule: #e3ded5;
+    --accent: #7a2e2e;
+    --card: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161513;
+      --ink: #ece8e1;
+      --muted: #9c968c;
+      --rule: #2e2b27;
+      --accent: #d99a8c;
+      --card: #1d1c19;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "EB Garamond", Garamond, "Times New Roman", serif;
+    font-size: 20px;
+    line-height: 1.55;
+  }
+  main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 14vh 28px 10vh;
+  }
+  header { margin-bottom: 4.5rem; }
+  h1 {
+    font-weight: 400;
+    font-size: clamp(2.6rem, 7vw, 3.6rem);
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    margin: 0 0 0.9rem;
+  }
+  .affil { color: var(--muted); margin: 0; font-style: italic; }
+  h2 {
+    font-weight: 500;
+    font-size: 0.78rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 1rem;
+    padding-bottom: 0.8rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { border-bottom: 1px solid var(--rule); }
+  a.talk {
+    display: block;
+    padding: 2rem 0;
+    color: inherit;
+    text-decoration: none;
+  }
+  .meta {
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.45rem;
+  }
+  .title {
+    font-size: 1.55rem;
+    line-height: 1.25;
+    margin: 0 0 0.6rem;
+    font-weight: 400;
+    transition: color .2s ease;
+  }
+  .abstract { color: var(--muted); margin: 0 0 0.9rem; }
+  .cta {
+    color: var(--accent);
+    font-style: italic;
+  }
+  .cta span { display: inline-block; transition: transform .2s ease; }
+  a.talk:hover .title, a.talk:focus-visible .title { color: var(--accent); }
+  a.talk:hover .cta span, a.talk:focus-visible .cta span { transform: translateX(4px); }
+  a.talk:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 2px; }
+  footer {
+    margin-top: 4rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  footer a { color: inherit; }
+  @media (max-width: 520px) {
+    body { font-size: 18px; }
+    main { padding-top: 9vh; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Cansu Özdemir</h1>
+    <p class="affil">Department of Mathematics, University of Toronto</p>
+  </header>
+
+  <section aria-labelledby="talks">
+    <h2 id="talks">Talks</h2>
+    <ol>
+      <li>
+        <a class="talk" href="https://cansuozdemir.github.io/Inonu-Large-Group-CMS-2026/">
+          <div class="meta">CMS Winter Meeting · December 2026</div>
+          <h3 class="title">A Symplectic Look at İnönü’s Large Group for Group Contractions</h3>
+          <p class="abstract">From the physics of contractions to Arf’s question and İnönü’s large group: the contracted group through germs, and a single phase space for all contractions, where the topology changes.</p>
+          <span class="cta">View slides <span>→</span></span>
+        </a>
+      </li>
+      <li>
+        <a class="talk" href="https://cansuozdemir.github.io/AnalyticContractions-LargeGroups/">
+          <div class="meta">Friends of Harmonic Analysis · 20 November 2026</div>
+          <h3 class="title">Analytic Contractions and Their Large Groups</h3>
+          <p class="abstract">What a contraction of a Lie group is, how analytic contractions let us choose the contracted group, and İnönü’s large group, motivated by the passage from Poincaré to Galilei symmetry.</p>
+          <span class="cta">View slides <span>→</span></span>
+        </a>
+      </li>
+    </ol>
+  </section>
+
+  <footer>
+    <a href="https://github.com/CansuOzdemir">GitHub</a>
+  </footer>
+</main>
+</body>
+</html>
