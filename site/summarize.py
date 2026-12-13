@@ -1,11 +1,9 @@
 """Write talk.json for any talk folder that lacks one, using only the slides' own text.
 
 Runs in GitHub Actions before the build. It sends the deck's visible text to
-Claude and asks for title, venue, date and a short summary, then checks every
-field against the slide text. Claude is reached either through the API
-(ANTHROPIC_API_KEY) or through Claude Code on a Claude plan such as Pro
-(CLAUDE_CODE_OAUTH_TOKEN, made with `claude setup-token`); the key wins if both
-are set.
+Claude Code, running on a Claude plan such as Pro (CLAUDE_CODE_OAUTH_TOKEN,
+made with `claude setup-token`), and asks for title, venue, date and a short
+summary, then checks every field against the slide text.
 
 Checks:
 
@@ -19,10 +17,10 @@ Checks:
 An existing talk.json is never touched, so a hand-written one always wins and
 an edited summary is never overwritten.
 
-If a talk can't be summarised (no key, API error, refusal), no talk.json is
+If a talk can't be summarised (no token, expired token, error), no talk.json is
 written, so the next push tries again; the deck is published either way.
 
-Usage: python site/summarize.py            (skips if neither secret is set)
+Usage: python site/summarize.py            (skips if CLAUDE_CODE_OAUTH_TOKEN is unset)
        python site/summarize.py --dry-run  (print results, write nothing)
 """
 import html
@@ -35,11 +33,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from pydantic import BaseModel
-
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {"site", "_site", "node_modules"}
-MODEL = os.environ.get("SUMMARY_MODEL", "claude-opus-5-5")
 MAX_CHARS = 30000
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
           "august", "september", "october", "november", "december"]
@@ -97,13 +92,6 @@ def slide_text(index_html: Path) -> str:
     return text[:MAX_CHARS]
 
 
-class TalkEntry(BaseModel):
-    title: str
-    venue: str
-    date: str
-    summary: str
-
-
 SCHEMA = {
     "type": "object",
     "properties": {k: {"type": "string"} for k in ("title", "venue", "date", "summary")},
@@ -145,32 +133,6 @@ def ask_claude_code(cc: ClaudeCode, text: str, previous: dict | None = None, fee
     return {k: str(data.get(k) or "") for k in ("title", "venue", "date", "summary")}
 
 
-def ask(client, text: str, previous: dict | None = None, feedback: str = "") -> dict:
-    if isinstance(client, ClaudeCode):
-        return ask_claude_code(client, text, previous, feedback)
-    return ask_model(client, text, previous, feedback)
-
-
-def ask_model(client, text: str, previous: dict | None = None, feedback: str = "") -> dict:
-    messages = [{"role": "user", "content": "Slide text:\n\n" + text}]
-    if previous is not None:
-        messages += [{"role": "assistant", "content": json.dumps(previous, ensure_ascii=False)},
-                     {"role": "user", "content": feedback}]
-    response = client.beta.messages.parse(
-        model=MODEL,
-        max_tokens=4000,
-        system=SYSTEM,
-        messages=messages,
-        output_config={"effort": "medium"},
-        output_format=TalkEntry,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    )
-    if response.stop_reason == "refusal" or response.parsed_output is None:
-        raise RuntimeError(f"no usable answer (stop_reason={response.stop_reason})")
-    return response.parsed_output.model_dump()
-
-
 def words(s: str) -> list:
     return re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*", fold(s))
 
@@ -209,14 +171,14 @@ def html_title(index_html: Path) -> str:
     return html.unescape(m.group(1).strip()) if m else index_html.parent.name.replace("-", " ")
 
 
-def summarize(folder: Path, client) -> dict:
+def summarize(folder: Path, cc: ClaudeCode) -> dict:
     text = slide_text(folder / "index.html")
     folded = fold(text)
     flat = re.sub(r"\s+", " ", folded)
-    got = ask(client, text)
+    got = ask_claude_code(cc, text)
     bad = unsupported(got.get("summary", ""), folded)
     if bad:
-        got2 = ask(client, text, got, "Your summary used words that do not appear in the slides: "
+        got2 = ask_claude_code(cc, text, got, "Your summary used words that do not appear in the slides: "
                          + ", ".join(bad) + ". Rewrite it using only what the slides say, "
                          "in the slides' own words. Return all four fields again.")
         bad2 = unsupported(got2.get("summary", ""), folded)
@@ -241,26 +203,21 @@ def summarize(folder: Path, client) -> dict:
 
 def main() -> None:
     dry = "--dry-run" in sys.argv
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        import anthropic
-        client = anthropic.Anthropic()
-        print("Summarizing with the Claude API (ANTHROPIC_API_KEY).")
-    elif os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        exe = shutil.which("claude")
-        if not exe:
-            print("CLAUDE_CODE_OAUTH_TOKEN is set but Claude Code is not installed; skipping summaries.")
-            return
-        client = ClaudeCode(exe)
-        print("Summarizing with Claude Code on your Claude plan (CLAUDE_CODE_OAUTH_TOKEN).")
-    else:
-        print("Neither ANTHROPIC_API_KEY nor CLAUDE_CODE_OAUTH_TOKEN is set; skipping automatic summaries.")
+    if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        print("CLAUDE_CODE_OAUTH_TOKEN is not set; skipping automatic summaries.")
         return
+    exe = shutil.which("claude")
+    if not exe:
+        print("Claude Code is not installed; skipping automatic summaries.")
+        return
+    cc = ClaudeCode(exe)
+    print("Summarizing with Claude Code on your Claude plan.")
     folders = [p for p in sorted(ROOT.iterdir())
                if p.is_dir() and not p.name.startswith(".") and p.name not in SKIP
                and (p / "index.html").exists() and (dry or not (p / "talk.json").exists())]
     for folder in folders:
         try:
-            meta = summarize(folder, client)
+            meta = summarize(folder, cc)
         except Exception as e:  # never block publishing the deck
             print(f"  {folder.name}: could not summarise ({e}); publishing without a summary")
             continue
