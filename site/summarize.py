@@ -2,7 +2,12 @@
 
 Runs in GitHub Actions before the build. It sends the deck's visible text to
 Claude and asks for title, venue, date and a short summary, then checks every
-field against the slide text:
+field against the slide text. Claude is reached either through the API
+(ANTHROPIC_API_KEY) or through Claude Code on a Claude plan such as Pro
+(CLAUDE_CODE_OAUTH_TOKEN, made with `claude setup-token`); the key wins if both
+are set.
+
+Checks:
 
 - title and venue must appear in the slides (otherwise the venue is dropped and
   the title falls back to the deck's <title>);
@@ -17,18 +22,19 @@ an edited summary is never overwritten.
 If a talk can't be summarised (no key, API error, refusal), no talk.json is
 written, so the next push tries again; the deck is published either way.
 
-Usage: python site/summarize.py            (needs ANTHROPIC_API_KEY; skips if unset)
+Usage: python site/summarize.py            (skips if neither secret is set)
        python site/summarize.py --dry-run  (print results, write nothing)
 """
 import html
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
 
-import anthropic
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,6 +104,53 @@ class TalkEntry(BaseModel):
     summary: str
 
 
+SCHEMA = {
+    "type": "object",
+    "properties": {k: {"type": "string"} for k in ("title", "venue", "date", "summary")},
+    "required": ["title", "venue", "date", "summary"],
+    "additionalProperties": False,
+}
+
+
+class ClaudeCode:
+    """Runs Claude Code headless, authenticated by CLAUDE_CODE_OAUTH_TOKEN (a Claude plan)."""
+
+    def __init__(self, exe: str):
+        self.exe = exe
+
+
+def ask_claude_code(cc: ClaudeCode, text: str, previous: dict | None = None, feedback: str = "") -> dict:
+    instruction = "Fill in the entry for the talk whose slide text is given on standard input."
+    if previous is not None:
+        instruction += ("\n\nYour previous answer was:\n" + json.dumps(previous, ensure_ascii=False)
+                        + "\n\n" + feedback)
+    cmd = [cc.exe, "-p", instruction, "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
+           "--system-prompt", SYSTEM, "--tools", "", "--no-session-persistence"]
+    if os.environ.get("SUMMARY_MODEL"):
+        cmd += ["--model", os.environ["SUMMARY_MODEL"]]
+    r = subprocess.run(cmd, input="Slide text:\n\n" + text, capture_output=True, text=True,
+                       encoding="utf-8", timeout=600)
+    try:
+        out = json.loads(r.stdout)
+    except ValueError:
+        raise RuntimeError(f"Claude Code failed (exit {r.returncode}): {(r.stderr or r.stdout)[:300]}")
+    if out.get("is_error"):
+        raise RuntimeError(f"Claude Code: {str(out.get('result'))[:300]}")
+    data = out.get("structured_output")
+    if data is None:  # fall back to JSON in the text reply
+        m = re.search(r"\{.*\}", out.get("result") or "", re.S)
+        data = json.loads(m.group(0)) if m else None
+    if not isinstance(data, dict):
+        raise RuntimeError("Claude Code returned no structured answer")
+    return {k: str(data.get(k) or "") for k in ("title", "venue", "date", "summary")}
+
+
+def ask(client, text: str, previous: dict | None = None, feedback: str = "") -> dict:
+    if isinstance(client, ClaudeCode):
+        return ask_claude_code(client, text, previous, feedback)
+    return ask_model(client, text, previous, feedback)
+
+
 def ask_model(client, text: str, previous: dict | None = None, feedback: str = "") -> dict:
     messages = [{"role": "user", "content": "Slide text:\n\n" + text}]
     if previous is not None:
@@ -160,10 +213,10 @@ def summarize(folder: Path, client) -> dict:
     text = slide_text(folder / "index.html")
     folded = fold(text)
     flat = re.sub(r"\s+", " ", folded)
-    got = ask_model(client, text)
+    got = ask(client, text)
     bad = unsupported(got.get("summary", ""), folded)
     if bad:
-        got2 = ask_model(client, text, got, "Your summary used words that do not appear in the slides: "
+        got2 = ask(client, text, got, "Your summary used words that do not appear in the slides: "
                          + ", ".join(bad) + ". Rewrite it using only what the slides say, "
                          "in the slides' own words. Return all four fields again.")
         bad2 = unsupported(got2.get("summary", ""), folded)
@@ -188,10 +241,20 @@ def summarize(folder: Path, client) -> dict:
 
 def main() -> None:
     dry = "--dry-run" in sys.argv
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("ANTHROPIC_API_KEY is not set; skipping automatic summaries.")
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        import anthropic
+        client = anthropic.Anthropic()
+        print("Summarizing with the Claude API (ANTHROPIC_API_KEY).")
+    elif os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        exe = shutil.which("claude")
+        if not exe:
+            print("CLAUDE_CODE_OAUTH_TOKEN is set but Claude Code is not installed; skipping summaries.")
+            return
+        client = ClaudeCode(exe)
+        print("Summarizing with Claude Code on your Claude plan (CLAUDE_CODE_OAUTH_TOKEN).")
+    else:
+        print("Neither ANTHROPIC_API_KEY nor CLAUDE_CODE_OAUTH_TOKEN is set; skipping automatic summaries.")
         return
-    client = anthropic.Anthropic()
     folders = [p for p in sorted(ROOT.iterdir())
                if p.is_dir() and not p.name.startswith(".") and p.name not in SKIP
                and (p / "index.html").exists() and (dry or not (p / "talk.json").exists())]

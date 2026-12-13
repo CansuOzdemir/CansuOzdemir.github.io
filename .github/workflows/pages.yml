@@ -36,8 +36,12 @@ jobs:
       - name: Summarize new talks from their slides
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           pip install -q anthropic
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            npm install -g --silent @anthropic-ai/claude-code
+          fi
           python site/summarize.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Save generated talk.json files

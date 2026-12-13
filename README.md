@@ -17,8 +17,15 @@ About a minute later the deck is live and listed on the home page, newest first.
 These are filled in automatically. When a talk folder has no `talk.json`, the
 publish step reads the slide text, asks Claude for the title, venue, date and
 a short summary, and saves the result as the folder's `talk.json`. This needs
-an Anthropic API key saved as the repository secret `ANTHROPIC_API_KEY`;
-without it, talks are still published, just without a summary.
+one of two repository secrets (Settings → Secrets and variables → Actions):
+
+- `CLAUDE_CODE_OAUTH_TOKEN`: uses a Claude plan such as Pro. Create it by
+  running `claude setup-token` in a terminal. It lasts about a year; when it
+  expires, run the command again and replace the secret.
+- `ANTHROPIC_API_KEY`: an API key from console.anthropic.com, billed per use.
+  Used instead of the token when both are set.
+
+Without either, talks are still published, just without a summary.
 
 It is restricted to what the slides say: every substantive word of the summary
 must occur in the slides, the venue and title must appear verbatim, and the
