@@ -14,7 +14,6 @@ permissions:
   contents: write
   pages: write
   id-token: write
-  models: read
 
 concurrency:
   group: pages
@@ -36,8 +35,10 @@ jobs:
 
       - name: Summarize new talks from their slides
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python site/summarize.py ${{ inputs.dry_run && '--dry-run' || '' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          pip install -q anthropic
+          python site/summarize.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Save generated talk.json files
         if: ${{ !inputs.dry_run }}

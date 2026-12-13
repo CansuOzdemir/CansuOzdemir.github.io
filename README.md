@@ -15,8 +15,10 @@ About a minute later the deck is live and listed on the home page, newest first.
 ## Venue, date and summary
 
 These are filled in automatically. When a talk folder has no `talk.json`, the
-publish step reads the slide text, asks GitHub Models for the title, venue,
-date and a short summary, and saves the result as the folder's `talk.json`.
+publish step reads the slide text, asks Claude for the title, venue, date and
+a short summary, and saves the result as the folder's `talk.json`. This needs
+an Anthropic API key saved as the repository secret `ANTHROPIC_API_KEY`;
+without it, talks are still published, just without a summary.
 
 It is restricted to what the slides say: every substantive word of the summary
 must occur in the slides, the venue and title must appear verbatim, and the

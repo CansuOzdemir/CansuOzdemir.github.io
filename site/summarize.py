@@ -1,8 +1,8 @@
 """Write talk.json for any talk folder that lacks one, using only the slides' own text.
 
 Runs in GitHub Actions before the build. It sends the deck's visible text to
-GitHub Models and asks for title, venue, date and a short summary, then checks
-every field against the slide text:
+Claude and asks for title, venue, date and a short summary, then checks every
+field against the slide text:
 
 - title and venue must appear in the slides (otherwise the venue is dropped and
   the title falls back to the deck's <title>);
@@ -14,7 +14,10 @@ every field against the slide text:
 An existing talk.json is never touched, so a hand-written one always wins and
 an edited summary is never overwritten.
 
-Usage: python site/summarize.py            (needs GITHUB_TOKEN with models:read)
+If a talk can't be summarised (no key, API error, refusal), no talk.json is
+written, so the next push tries again; the deck is published either way.
+
+Usage: python site/summarize.py            (needs ANTHROPIC_API_KEY; skips if unset)
        python site/summarize.py --dry-run  (print results, write nothing)
 """
 import html
@@ -23,13 +26,14 @@ import os
 import re
 import sys
 import unicodedata
-import urllib.request
 from pathlib import Path
+
+import anthropic
+from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {"site", "_site", "node_modules"}
-ENDPOINT = "https://models.github.ai/inference/chat/completions"
-MODEL = os.environ.get("SUMMARY_MODEL", "openai/gpt-4.1")
+MODEL = os.environ.get("SUMMARY_MODEL", "claude-opus-5-5")
 MAX_CHARS = 30000
 MONTHS = ["january", "february", "march", "april", "may", "june", "july",
           "august", "september", "october", "november", "december"]
@@ -87,23 +91,31 @@ def slide_text(index_html: Path) -> str:
     return text[:MAX_CHARS]
 
 
-def ask_model(token: str, text: str, feedback: str = "") -> dict:
-    messages = [{"role": "system", "content": SYSTEM},
-                {"role": "user", "content": "Slide text:\n\n" + text}]
-    if feedback:
-        messages.append({"role": "user", "content": feedback})
-    body = json.dumps({"model": MODEL, "temperature": 0, "messages": messages,
-                       "response_format": {"type": "json_object"}}).encode()
-    req = urllib.request.Request(ENDPOINT, data=body, headers={
-        "Authorization": f"Bearer {token}", "Content-Type": "application/json",
-        "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        raw = r.read().decode("utf-8", errors="replace")
-    try:
-        content = json.loads(raw)["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError):
-        raise RuntimeError(f"unexpected reply from GitHub Models: {raw[:200]!r}")
-    return json.loads(content)
+class TalkEntry(BaseModel):
+    title: str
+    venue: str
+    date: str
+    summary: str
+
+
+def ask_model(client, text: str, previous: dict | None = None, feedback: str = "") -> dict:
+    messages = [{"role": "user", "content": "Slide text:\n\n" + text}]
+    if previous is not None:
+        messages += [{"role": "assistant", "content": json.dumps(previous, ensure_ascii=False)},
+                     {"role": "user", "content": feedback}]
+    response = client.beta.messages.parse(
+        model=MODEL,
+        max_tokens=4000,
+        system=SYSTEM,
+        messages=messages,
+        output_config={"effort": "medium"},
+        output_format=TalkEntry,
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
+    )
+    if response.stop_reason == "refusal" or response.parsed_output is None:
+        raise RuntimeError(f"no usable answer (stop_reason={response.stop_reason})")
+    return response.parsed_output.model_dump()
 
 
 def words(s: str) -> list:
@@ -144,16 +156,16 @@ def html_title(index_html: Path) -> str:
     return html.unescape(m.group(1).strip()) if m else index_html.parent.name.replace("-", " ")
 
 
-def summarize(folder: Path, token: str) -> dict:
+def summarize(folder: Path, client) -> dict:
     text = slide_text(folder / "index.html")
     folded = fold(text)
     flat = re.sub(r"\s+", " ", folded)
-    got = ask_model(token, text)
+    got = ask_model(client, text)
     bad = unsupported(got.get("summary", ""), folded)
     if bad:
-        got2 = ask_model(token, text, "Your summary used words that do not appear in the slides: "
-                         + ", ".join(bad) + ". Rewrite it using only what the slides say. "
-                         "Return the full JSON object again.")
+        got2 = ask_model(client, text, got, "Your summary used words that do not appear in the slides: "
+                         + ", ".join(bad) + ". Rewrite it using only what the slides say, "
+                         "in the slides' own words. Return all four fields again.")
         bad2 = unsupported(got2.get("summary", ""), folded)
         got["summary"] = got2.get("summary", "") if not bad2 else ""
         if bad2:
@@ -176,15 +188,16 @@ def summarize(folder: Path, token: str) -> dict:
 
 def main() -> None:
     dry = "--dry-run" in sys.argv
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if not token:
-        sys.exit("GITHUB_TOKEN is not set")
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("ANTHROPIC_API_KEY is not set; skipping automatic summaries.")
+        return
+    client = anthropic.Anthropic()
     folders = [p for p in sorted(ROOT.iterdir())
                if p.is_dir() and not p.name.startswith(".") and p.name not in SKIP
                and (p / "index.html").exists() and (dry or not (p / "talk.json").exists())]
     for folder in folders:
         try:
-            meta = summarize(folder, token)
+            meta = summarize(folder, client)
         except Exception as e:  # never block publishing the deck
             print(f"  {folder.name}: could not summarise ({e}); publishing without a summary")
             continue
