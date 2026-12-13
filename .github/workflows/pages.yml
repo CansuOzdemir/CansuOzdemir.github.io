@@ -4,15 +4,21 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print what the summarizer would write for every talk"
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
+  models: read
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -27,6 +33,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Summarize new talks from their slides
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python site/summarize.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Save generated talk.json files
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git add -A -- '*/talk.json'
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add talk summary from slides"
+          git pull --rebase -q origin main
+          git push -q origin HEAD:main
+
       - run: python site/build.py
       - uses: actions/upload-pages-artifact@v3
         with:

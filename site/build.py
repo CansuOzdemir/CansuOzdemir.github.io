@@ -49,8 +49,8 @@ def load_talk(folder: Path) -> dict:
         head = (folder / "index.html").read_text(encoding="utf-8", errors="ignore")[:200000]
         m = re.search(r"<title[^>]*>(.*?)</title>", head, re.S | re.I)
         meta["title"] = html.unescape(m.group(1).strip()) if m else folder.name.replace("-", " ")
-    if not meta.get("date"):
-        meta["date"] = first_commit_date(folder)
+    # Undated talks are ordered by upload date, but that date is not shown.
+    meta["sort"] = meta.get("date") or first_commit_date(folder)
     meta["folder"] = folder.name
     return meta
 
@@ -72,7 +72,7 @@ def main() -> None:
     talks = [load_talk(p) for p in sorted(ROOT.iterdir())
              if p.is_dir() and not p.name.startswith(".") and p.name not in SKIP
              and (p / "index.html").exists()]
-    talks.sort(key=lambda t: t.get("date", ""), reverse=True)
+    talks.sort(key=lambda t: t.get("sort", ""), reverse=True)
 
     if OUT.exists():
         shutil.rmtree(OUT)
